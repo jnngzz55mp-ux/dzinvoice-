@@ -1,0 +1,27 @@
+{
+  "name": "dzinvoice-desktop",
+  "version": "2.5.0",
+  "private": true,
+  "description": "DzInvoice desktop application",
+  "author": {
+    "name": "DzInvoice",
+    "email": "abdelfatahsegueni@gmail.com"
+  },
+  "homepage": "https://dzinvoice.abdelfatahsegueni.workers.dev/",
+  "scripts": {
+    "tauri": "tauri",
+    "start": "tauri dev",
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "dist": "tauri build"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/plugin-dialog": "^2.9.0",
+    "@tauri-apps/plugin-opener": "^2.7.3",
+    "jsqr": "^1.4.0"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1"
+  }
+}

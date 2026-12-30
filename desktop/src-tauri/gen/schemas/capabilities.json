@@ -1,0 +1,1 @@
+{"default":{"identifier":"default","description":"Least-privilege commands and dialogs used by DzInvoice","local":true,"windows":["main"],"permissions":["core:default","dialog:allow-open","dialog:allow-save","opener:allow-open-url","opener:allow-default-urls"]}}

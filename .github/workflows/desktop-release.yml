@@ -1,0 +1,171 @@
+name: DzInvoice Desktop Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Release tag, for example v2.5.0"
+        required: true
+        default: "v2.5.0"
+        type: string
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: dzinvoice-desktop-release-${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      release_tag: ${{ steps.resolve.outputs.release_tag }}
+      release_id: ${{ steps.release.outputs.release_id }}
+    steps:
+      - name: Resolve release tag
+        id: resolve
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.release_tag }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            TAG="$INPUT_TAG"
+          else
+            TAG="$REF_NAME"
+          fi
+          if [ -z "$TAG" ]; then
+            echo "Release tag is empty" >&2
+            exit 1
+          fi
+          echo "release_tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Find or create draft release
+        id: release
+        uses: actions/github-script@v7
+        env:
+          RELEASE_TAG: ${{ steps.resolve.outputs.release_tag }}
+        with:
+          script: |
+            const tagName = process.env.RELEASE_TAG;
+            const { owner, repo } = context.repo;
+            const releases = await github.paginate(github.rest.repos.listReleases, {
+              owner,
+              repo,
+              per_page: 100,
+            });
+            const existing = releases.find((r) => r.tag_name === tagName);
+            if (existing) {
+              core.info(`Reusing existing release ${existing.id} for ${tagName}`);
+              core.setOutput("release_id", String(existing.id));
+              return;
+            }
+            const { data } = await github.rest.repos.createRelease({
+              owner,
+              repo,
+              tag_name: tagName,
+              target_commitish: context.sha,
+              name: `DzInvoice Desktop ${tagName}`,
+              body: [
+                `DzInvoice Desktop ${tagName} — Tauri 2 release.`,
+                '',
+                'Artifacts: Windows NSIS x64, Linux AppImage/DEB x64, macOS DMG x64 and arm64.',
+                'Builds are unsigned. Verify the SHA-256 hashes before installing.',
+              ].join('\n'),
+              draft: true,
+              prerelease: false,
+            });
+            core.info(`Created draft release ${data.id} for ${tagName}`);
+            core.setOutput("release_id", String(data.id));
+
+  build:
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: windows
+            rust_target: x86_64-pc-windows-msvc
+            bundles: nsis
+            # --target puts bundles under target/<triple>/release/bundle/
+            artifact_path: desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
+          - os: ubuntu-22.04
+            target: linux
+            rust_target: x86_64-unknown-linux-gnu
+            bundles: appimage,deb
+            artifact_path: |
+              desktop/src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/appimage/*.AppImage
+              desktop/src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/deb/*.deb
+          - os: macos-latest
+            target: macos-x64
+            rust_target: x86_64-apple-darwin
+            bundles: dmg
+            artifact_path: desktop/src-tauri/target/x86_64-apple-darwin/release/bundle/dmg/*.dmg
+          - os: macos-latest
+            target: macos-arm64
+            rust_target: aarch64-apple-darwin
+            bundles: dmg
+            artifact_path: desktop/src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
+
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_target }}
+
+      - name: Linux dependencies
+        if: matrix.target == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential \
+            curl \
+            file \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            libssl-dev \
+            libxdo-dev \
+            librsvg2-dev \
+            patchelf \
+            wget \
+            xdg-utils
+
+      - name: Install desktop dependencies
+        working-directory: desktop
+        run: npm ci
+
+      - name: Build Tauri ${{ matrix.target }} package
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: desktop
+          releaseId: ${{ needs.prepare.outputs.release_id }}
+          tagName: ${{ needs.prepare.outputs.release_tag }}
+          includeUpdaterJson: false
+          retryAttempts: 2
+          args: --target ${{ matrix.rust_target }} --bundles ${{ matrix.bundles }}
+
+      - name: Upload desktop artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: dzinvoice-${{ matrix.target }}
+          if-no-files-found: error
+          path: ${{ matrix.artifact_path }}
