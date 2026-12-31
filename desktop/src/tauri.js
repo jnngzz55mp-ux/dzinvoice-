@@ -6,6 +6,8 @@
     (internals && internals.invoke);
   if (!invoke) return;
 
+  document.documentElement.setAttribute("data-tauri-desktop", "true");
+
   const allowedExternal = (url) =>
     /^https?:\/\/|^mailto:|^tel:/i.test(url);
 

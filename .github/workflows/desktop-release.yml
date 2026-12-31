@@ -6,7 +6,7 @@ on:
       release_tag:
         description: "Release tag, for example v2.5.0"
         required: true
-        default: "v2.5.0"
+        default: "v2.6.0"
         type: string
   push:
     tags:

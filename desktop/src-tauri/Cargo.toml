@@ -1,6 +1,6 @@
 [package]
 name = "dzinvoice-desktop"
-version = "2.5.0"
+version = "2.6.0"
 description = "DzInvoice desktop application"
 authors = ["DzInvoice"]
 edition = "2021"

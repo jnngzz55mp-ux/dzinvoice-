@@ -1,5 +1,5 @@
 # DzInvoice Desktop Distribution
 
-التوزيع الرسمي الحالي هو Tauri 2.5.0. راجع الملف الرئيسي: [`../DISTRIBUTION.md`](../DISTRIBUTION.md).
+The current source version is Tauri 2.6.0. The macOS x64 DMG has been built locally; Windows, Linux, and macOS ARM64 2.6.0 packages are still pending CI. See the root distribution record for verified filenames, sizes, and hashes: [`../DISTRIBUTION.md`](../DISTRIBUTION.md).
 
-حزم Electron 2.4.1 القديمة محفوظة للمرجع فقط في `legacy-electron-2.4.1/` وليست جزءاً من إصدار 2.5.0.
+Electron 2.4.1 files in `legacy-electron-2.4.1/` are historical only and are not Tauri release packages.

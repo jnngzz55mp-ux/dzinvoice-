@@ -3,7 +3,7 @@
   "use strict";
 
   const I18N = window.DZ_APP_I18N;
-  const APP_VERSION = "2.4.1";
+  const APP_VERSION = "2.6.0";
   const DB_KEY = "dzinvoice_db_v2";
   const AB_KEY = "dzinvoice_autobackup_v1";
   const LANG_KEY = "dzinvoice_lang";
@@ -176,17 +176,22 @@
     const rem = remainingOf(inv);
     const lines = [
       "DzInvoice",
+      t("receipt.id") + ": " + inv.id,
       db.merchant.shopName,
-      fmtIsoDateTime(inv.createdAt),
-      t("sale.customer") + ": " + (c ? c.name : t("common.cashCustomer")),
-      "Total: " + fmt(inv.total) + " DA",
-      t("receipt.paid") + ": " + fmt(paid) + " DA"
+      t("receipt.date") + ": " + fmtDateYear(inv.createdAt),
+      t("receipt.time") + ": " + fmtTime(inv.createdAt),
+      t("sale.customer") + ": " + (c ? c.name : t("common.cashCustomer"))
     ];
+    (inv.items || []).forEach(function (item) {
+      lines.push(t("receipt.itemLine", { name: item.name, qty: item.qty, price: da(item.price * item.qty) }));
+    });
+    lines.push(t("receipt.total") + ": " + da(inv.total));
+    lines.push(t("receipt.paid") + ": " + da(paid));
     if (rem > 0.5) {
-      lines.push(t("receipt.remaining") + ": " + fmt(rem) + " DA");
+      lines.push(t("receipt.remaining") + ": " + da(rem));
       if (inv.dueDate) lines.push(t("receipt.due") + ": " + fmtDateYear(inv.dueDate));
     }
-    if (inv.imei) lines.push("IMEI: " + inv.imei);
+    if (inv.imei) lines.push(t("receipt.imei") + ": " + inv.imei);
     if (inv.warrantyMonths > 0) lines.push(t("receipt.warranty") + ": " + fmtDateYear(warrantyUntil(inv)));
     return lines.join("\n");
   }
@@ -1031,33 +1036,43 @@
         "<small>" + (left <= 0 ? t("sale.outOfStock") : t("sale.inStock", { n: left })) + "</small>" +
         "</button>";
     }).join("");
+    const cartIds = Object.keys(ui.cart);
+    const cartUnits = cartIds.reduce(function (sum, pid) { return sum + (Number(ui.cart[pid]) || 0); }, 0);
+    const summary = '<div class="sale-order-summary" aria-live="polite">' +
+      '<div><small>' + t("sale.orderSummary") + "</small><strong>" + t("sale.orderCounts", { items: cartIds.length, units: cartUnits }) + "</strong></div>" +
+      '<div class="sale-order-total"><small>' + t("sale.orderTotal") + "</small><strong>" + da(saleTotal()) + "</strong></div>" +
+      '<p>' + t("sale.singleInvoice") + "</p></div>";
 
-    return '<div class="cart-list">' + (cartRows || '<p class="hint center">' + t("sale.cartEmpty") + "</p>") + "</div>" +
+    return summary +
+      '<div class="cart-list">' + (cartRows || '<p class="hint center">' + t("sale.cartEmpty") + "</p>") + "</div>" +
       '<p class="hint center">' + t("sale.tapProducts") + "</p>" +
       '<div class="prod-grid">' + grid + "</div>";
   }
 
-  function creditFields() {
+  function saleCustomerFields(isCredit) {
     const options = db.customers.map(function (c) {
       return '<option value="' + c.id + '"' + (ui.saleCustomerId === c.id ? " selected" : "") + ">" + esc(c.name) + "</option>";
     }).join("");
     const isNew = ui.saleCustomerId === "__new";
-    function dueBtn(days, label) {
-      return '<button type="button" class="chip' + (ui.dueDays === days ? " is-active" : "") + '" data-action="due" data-days="' + days + '">' + label + "</button>";
-    }
-    return '<div class="field"><label for="sale-customer">' + t("sale.customer") + "</label>" +
+    return '<div class="field sale-customer-field"><label for="sale-customer">' + t("sale.customer") + (isCredit ? ' <span class="required-mark">*</span>' : "") + "</label>" +
       '<select id="sale-customer" data-action="sale-customer">' +
         '<option value=""' + (ui.saleCustomerId === "" ? " selected" : "") + ">" + t("sale.pickCustomer") + "</option>" +
         options +
         '<option value="__new"' + (isNew ? " selected" : "") + ">" + t("sale.newCustomer") + "</option>" +
-      "</select></div>" +
+      "</select>" + (!isCredit ? '<small class="field-hint">' + t("sale.customerOptional") + "</small>" : "") + "</div>" +
       (isNew
         ? '<div class="field"><label for="sale-cname">' + t("sale.custName") + "</label>" +
             '<div class="input-mic"><input id="sale-cname" type="text" data-model="saleCustName" value="' + esc(ui.saleCustName) + '" placeholder="' + esc(t("sale.custNamePh")) + '">' + micBtn("#sale-cname") + "</div></div>" +
           '<div class="field"><label for="sale-cphone">' + t("sale.custPhone") + "</label>" +
             '<input id="sale-cphone" type="tel" inputmode="tel" data-model="saleCustPhone" value="' + esc(ui.saleCustPhone) + '" placeholder="' + esc(t("sale.custPhonePh")) + '"></div>'
-        : "") +
-      '<div class="field"><label>' + t("sale.due") + "</label>" +
+        : "");
+  }
+
+  function creditFields() {
+    function dueBtn(days, label) {
+      return '<button type="button" class="chip' + (ui.dueDays === days ? " is-active" : "") + '" data-action="due" data-days="' + days + '">' + label + "</button>";
+    }
+    return '<div class="field"><label>' + t("sale.due") + "</label>" +
         '<div class="chips">' + dueBtn(7, t("sale.due7")) + dueBtn(14, t("sale.due14")) + dueBtn(30, t("sale.due30")) + dueBtn(0, t("sale.dueNone")) + "</div>" +
       "</div>" +
       '<div class="field"><label for="sale-firstpay">' + t("sale.firstPay") + "</label>" +
@@ -1087,23 +1102,24 @@
   function viewSale() {
     const total = saleTotal();
     const isCredit = ui.salePay === "credit";
-    return '<section class="view">' +
-      '<div class="view-head">' +
+    return '<section class="view sale-view">' +
+      '<div class="view-head sale-head">' +
         '<button type="button" class="icon-btn" data-action="nav" data-view="home" aria-label="' + esc(t("common.close")) + '">✕</button>' +
         "<h2>" + t("sale.title") + "</h2>" +
         '<button type="button" class="icon-btn mic-btn' + (ui.listening ? " is-listening" : "") + '" data-action="voice" aria-label="' + esc(t("voice.mic")) + '" title="' + esc(t("voice.mic")) + '">🎙️</button>' +
       "</div>" +
-      '<div class="seg">' +
+      '<div class="seg sale-mode">' +
         '<button type="button" class="' + (ui.saleMode === "amount" ? "is-active" : "") + '" data-action="sale-mode" data-mode="amount">' + t("sale.modeAmount") + "</button>" +
         '<button type="button" class="' + (ui.saleMode === "product" ? "is-active" : "") + '" data-action="sale-mode" data-mode="product">' + t("sale.modeProduct") + "</button>" +
       "</div>" +
-      '<div class="amount-box"><small>' + (ui.saleMode === "amount" ? t("sale.amountLabel") : t("sale.modeProduct")) + "</small><strong>" + da(total) + "</strong></div>" +
-      (ui.saleMode === "amount" ? keypad() : productPicker()) +
-      '<div class="sale-pay">' +
+      '<div class="amount-box sale-amount"><small>' + (ui.saleMode === "amount" ? t("sale.amountLabel") : t("sale.modeProduct")) + "</small><strong>" + da(total) + "</strong></div>" +
+      '<div class="sale-catalog">' + (ui.saleMode === "amount" ? keypad() : productPicker()) + "</div>" +
+      '<div class="sale-pay sale-checkout">' +
         '<div class="seg seg-pay">' +
           '<button type="button" class="' + (!isCredit ? "is-active" : "") + '" data-action="sale-pay" data-pay="cash">💵 ' + t("sale.payCash") + "</button>" +
           '<button type="button" class="' + (isCredit ? "is-active" : "") + '" data-action="sale-pay" data-pay="credit">📒 ' + t("sale.payCredit") + "</button>" +
         "</div>" +
+        saleCustomerFields(isCredit) +
         (isCredit ? creditFields() : "") +
         saleExtraFields() +
         '<button type="button" class="btn btn-primary btn-block btn-save" data-action="save-sale">' + t("sale.save") + " • " + da(total) + "</button>" +
@@ -1633,10 +1649,8 @@
         '<div class="stat stat-profit"><small>' + t("rep.profit") + "</small><strong>" + da(s.profit) + "</strong></div>" +
         '<div class="stat stat-cash"><small>' + t("rep.cash") + "</small><strong>" + da(s.cash) + "</strong></div>" +
         '<div class="stat stat-credit"><small>' + t("rep.newCredit") + "</small><strong>" + da(s.newCredit) + "</strong></div>" +
-      "</div>" +
-      '<div class="card credit-card exp-card">' +
-        "<div><small>" + t("rep.expenses") + '</small><strong class="' + (s.expenses > 0 ? "red" : "") + '">' + da(s.expenses) + "</strong></div>" +
-        '<div class="overdue"><small>' + t("rep.net") + '</small><strong class="' + (s.net < 0 ? "red" : "green") + '">' + da(s.net) + "</strong></div>" +
+        '<div class="stat stat-expenses"><small>' + t("rep.expenses") + '</small><strong class="' + (s.expenses > 0 ? "red" : "") + '">' + da(s.expenses) + "</strong></div>" +
+        '<div class="stat stat-net"><small>' + t("rep.net") + '</small><strong class="' + (s.net < 0 ? "red" : "green") + '">' + da(s.net) + "</strong></div>" +
       "</div>" +
       '<div class="card chart-card"><h3>' + t("rep.chart") + "</h3>" +
         '<div class="chart">' + days.map(function (d) {
@@ -2076,18 +2090,17 @@
     if (total <= 0) return toast(t("sale.errAmount"));
     const isCredit = ui.salePay === "credit";
     let customerId = null;
+    let newCustomer = null;
 
-    if (isCredit) {
-      if (!ui.saleCustomerId) return toast(t("sale.errCustomer"));
-      if (ui.saleCustomerId === "__new") {
-        const name = ui.saleCustName.trim();
-        if (name.length < 2) return toast(t("sale.errName"));
-        const c = { id: uid("c"), name: name, phone: ui.saleCustPhone.trim() };
-        db.customers.push(c);
-        customerId = c.id;
-      } else {
-        customerId = ui.saleCustomerId;
-      }
+    if (isCredit && !ui.saleCustomerId) return toast(t("sale.errCustomer"));
+    if (ui.saleCustomerId === "__new") {
+      const name = ui.saleCustName.trim();
+      if (name.length < 2) return toast(t("sale.errName"));
+      newCustomer = { id: uid("c"), name: name, phone: ui.saleCustPhone.trim() };
+      customerId = newCustomer.id;
+    } else if (ui.saleCustomerId) {
+      if (!customerById(ui.saleCustomerId)) return toast(t("sale.errCustomer"));
+      customerId = ui.saleCustomerId;
     }
 
     let items;
@@ -2114,6 +2127,7 @@
       first = total;
     }
 
+    if (newCustomer) db.customers.push(newCustomer);
     const nowIso = new Date().toISOString();
     const inv = {
       id: uid("i"),
